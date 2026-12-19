@@ -1,0 +1,3 @@
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;600;700;800&display=swap');
+:root{color-scheme:light; font-synthesis:none; text-rendering:optimizeLegibility; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; --paper:#f6f3ec;--card:#fff;--ink:#17181c;--mute:#7a7d86;--line:#e8e3d8;--acc:#ff6b4a;--ok:#2fbf8f;--bad:#e5484d;--late:#e8a93a;font-family:"Bricolage Grotesque",system-ui,sans-serif;color:var(--ink);background:var(--paper)}
+*{box-sizing:border-box}html,body,#root{margin:0;min-width:320px;min-height:100%;width:100%;}body{min-height:100vh;background:var(--paper)}button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}::selection{background:#ff6b4a33}
