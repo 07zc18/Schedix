@@ -479,3 +479,20 @@ h4 {
 .earning-day-total span {
   color: #ffffff;
 }
+
+/* Timetable — Upcoming Week text visibility */
+.upcoming-week,
+.upcoming-week * {
+  color: #f1eadb;
+}
+
+.upcoming-week .day,
+.upcoming-week .day-name,
+.upcoming-week .event-name {
+  color: #f1eadb;
+}
+
+.upcoming-week .muted,
+.upcoming-week .date {
+  color: #b8c4d5;
+}
