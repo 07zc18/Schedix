@@ -496,3 +496,20 @@ h4 {
 .upcoming-week .date {
   color: #b8c4d5;
 }
+
+/* Timetable Upcoming Week — Improve text visibility */
+.week-day,
+.weekday,
+.day-label,
+.day-name,
+.week-day-name {
+  color: #e8d5a5 !important;
+}
+
+.week-event,
+.event-name,
+.event-title,
+.event-item,
+.upcoming-event {
+  color: #f5f0e5 !important;
+}
