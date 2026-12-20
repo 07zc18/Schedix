@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, ChevronLeft, ChevronRight, Clock3, LayoutDashboard, Plus, Settings, ShieldCheck, Trash2, Users, Wallet, X } from "lucide-react";
 import "./App.css";
 
@@ -17,6 +17,43 @@ const readStore = (key, fallback) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const defaultTypes = [{ id: "job-default", name: "Part-time job", rate: 10, color: "teal" }];
+
+
+const API_BASE = import.meta.env.VITE_API_URL || "";
+const EMPTY_SCHEDIX_DATA = {
+  profile: { name: "", role: "Student", monthlyTarget: "1000" },
+  workTypes: defaultTypes,
+  workRecords: [],
+  classes: [],
+  attendance: {}
+};
+
+async function apiRequest(path, options = {}) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    credentials: "include",
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers
+    }
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(result.error || result.message || "Request failed. Please try again.");
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function hasLegacyData(data) {
+  return Boolean(
+    data?.profile?.name?.trim() ||
+    data?.workRecords?.length ||
+    data?.classes?.length ||
+    Object.keys(data?.attendance || {}).length
+  );
+}
 
 function eventOccursOn(item, dateString) {
   const date = new Date(`${dateString}T12:00:00`);
@@ -77,21 +114,200 @@ function App() {
   const [classForm, setClassForm] = useState({ type: "class", subject: "", startDate: TODAY, endDate: TODAY, repeat: "none", repeatCount: "", start: "09:00", end: "10:00", room: "" });
   const [editingClassId, setEditingClassId] = useState(null);
   const [profile, setProfile] = useState(() =>
-  readStore("timo-profile", {
-    name: "",
-    role: "Student",
-    monthlyTarget: "1000"
-  })
-);
+    readStore("timo-profile", {
+      name: "",
+      role: "Student",
+      monthlyTarget: "1000"
+    })
+  );
 
-useEffect(() => {
-  localStorage.setItem("timo-profile", JSON.stringify(profile));
-}, [profile]);
+  // Authentication and cloud account state.
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState("login");
+  const [authForm, setAuthForm] = useState({ name: "", email: "", password: "" });
+  const [authError, setAuthError] = useState("");
+  const [cloudReady, setCloudReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState("Not connected");
+  const [migrationData, setMigrationData] = useState(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const saveTimer = useRef(null);
+  const saveQueue = useRef(Promise.resolve());
+  const legacySnapshot = useRef(null);
 
-  useEffect(() => localStorage.setItem("timo-work-types", JSON.stringify(workTypes)), [workTypes]);
-  useEffect(() => localStorage.setItem("timo-work-records", JSON.stringify(workRecords)), [workRecords]);
-  useEffect(() => localStorage.setItem("timo-timetable", JSON.stringify(classes)), [classes]);
-  useEffect(() => localStorage.setItem("timo-calendar-attendance", JSON.stringify(attendance)), [attendance]);
+  const getLocalSnapshot = () => ({
+    profile: readStore("timo-profile", EMPTY_SCHEDIX_DATA.profile),
+    workTypes: readStore("timo-work-types", defaultTypes),
+    workRecords: readStore("timo-work-records", null) || readStore("timo-sessions", []).map((item) => ({
+      id: item.id || uid(), date: item.date || TODAY, typeId: "job-default", typeName: "Part-time job",
+      hours: Number(item.hours || 0), rate: 12, notes: ""
+    })),
+    classes: readStore("timo-timetable", []),
+    attendance: readStore("timo-calendar-attendance", readStore("timo-student-attendance", {}))
+  });
+
+  const hydrateData = (data) => {
+    const next = { ...EMPTY_SCHEDIX_DATA, ...(data || {}) };
+    setProfile({ ...EMPTY_SCHEDIX_DATA.profile, ...(next.profile || {}) });
+    setWorkTypes(Array.isArray(next.workTypes) && next.workTypes.length ? next.workTypes : defaultTypes);
+    setWorkRecords(Array.isArray(next.workRecords) ? next.workRecords : []);
+    setClasses(Array.isArray(next.classes) ? next.classes : []);
+    setAttendance(next.attendance && typeof next.attendance === "object" ? next.attendance : {});
+  };
+
+  const loadAccountData = async (accountUser = user) => {
+    setCloudReady(false);
+    setMigrationData(null);
+    setSyncStatus("Loading cloud data...");
+    const result = await apiRequest("/api/data");
+    const cloudData = result.data;
+    const hasCloudData = cloudData && typeof cloudData === "object" && Object.keys(cloudData).length > 0;
+
+    if (hasCloudData) {
+      hydrateData(cloudData);
+      setCloudReady(true);
+      setSyncStatus("Cloud synced");
+      return;
+    }
+
+    const localData = legacySnapshot.current || getLocalSnapshot();
+    if (hasLegacyData(localData)) {
+      setMigrationData(localData);
+      setSyncStatus("Choose how to set up your account");
+      return;
+    }
+
+    const freshData = {
+      ...EMPTY_SCHEDIX_DATA,
+      profile: { ...EMPTY_SCHEDIX_DATA.profile, name: accountUser?.name || "" }
+    };
+    hydrateData(freshData);
+    await apiRequest("/api/data", {
+      method: "PUT",
+      body: JSON.stringify({ data: freshData })
+    });
+    setCloudReady(true);
+    setSyncStatus("Cloud synced");
+  };
+
+  const handleAuth = async (event) => {
+    event.preventDefault();
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      const path = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const payload = authMode === "register"
+        ? { name: authForm.name.trim(), email: authForm.email.trim(), password: authForm.password }
+        : { email: authForm.email.trim(), password: authForm.password };
+      const result = await apiRequest(path, { method: "POST", body: JSON.stringify(payload) });
+      legacySnapshot.current = getLocalSnapshot();
+      setUser(result.user);
+      await loadAccountData(result.user);
+    } catch (error) {
+      setUser(null);
+      setCloudReady(false);
+      setAuthError(error.message || "Unable to sign in. Please try again.");
+    } finally {
+      setAuthBusy(false);
+      setAuthLoading(false);
+    }
+  };
+
+  const migrateExistingData = async () => {
+    if (!migrationData) return;
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      await apiRequest("/api/data", { method: "PUT", body: JSON.stringify({ data: migrationData }) });
+      hydrateData(migrationData);
+      setMigrationData(null);
+      setCloudReady(true);
+      setSyncStatus("Cloud synced");
+      legacySnapshot.current = null;
+    } catch (error) {
+      setAuthError(error.message || "Unable to transfer your existing data.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const startFresh = async () => {
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      await apiRequest("/api/data", { method: "PUT", body: JSON.stringify({ data: EMPTY_SCHEDIX_DATA }) });
+      hydrateData(EMPTY_SCHEDIX_DATA);
+      setMigrationData(null);
+      setCloudReady(true);
+      setSyncStatus("Cloud synced");
+      legacySnapshot.current = null;
+    } catch (error) {
+      setAuthError(error.message || "Unable to initialise your account.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    try {
+      await saveQueue.current.catch(() => {});
+      if (user && cloudReady) {
+        await apiRequest("/api/data", {
+          method: "PUT",
+          body: JSON.stringify({ data: { profile, workTypes, workRecords, classes, attendance } })
+        });
+      }
+    } catch (error) {
+      setSyncStatus("Some recent changes may not have synced");
+    }
+    try { await apiRequest("/api/auth/logout", { method: "POST" }); } catch {}
+    setUser(null);
+    setCloudReady(false);
+    setMigrationData(null);
+    setAuthError("");
+    setAuthForm({ name: "", email: "", password: "" });
+    hydrateData(EMPTY_SCHEDIX_DATA);
+    setSyncStatus("Not connected");
+  };
+
+  useEffect(() => {
+    let active = true;
+    legacySnapshot.current = getLocalSnapshot();
+    apiRequest("/api/auth/me")
+      .then(async (result) => {
+        if (!active) return;
+        setUser(result.user);
+        await loadAccountData(result.user);
+      })
+      .catch((error) => {
+        setUser(null);
+        setCloudReady(false);
+        if (error.status !== 401) setAuthError(error.message || "Unable to connect to Schedix.");
+      })
+      .finally(() => { if (active) setAuthLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!user || !cloudReady) return undefined;
+    const snapshot = { profile, workTypes, workRecords, classes, attendance };
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    setSyncStatus("Saving...");
+    saveTimer.current = setTimeout(() => {
+      saveQueue.current = saveQueue.current
+        .catch(() => {})
+        .then(() => apiRequest("/api/data", {
+          method: "PUT",
+          body: JSON.stringify({ data: snapshot })
+        }))
+        .then(() => setSyncStatus("Cloud synced"))
+        .catch(() => setSyncStatus("Sync error — check connection"));
+    }, 650);
+    return () => { if (saveTimer.current) clearTimeout(saveTimer.current); };
+  }, [user, cloudReady, profile, workTypes, workRecords, classes, attendance]);
+
+  useEffect(() => { if (!workForm.typeId && workTypes.length) setWorkForm((f) => ({ ...f, typeId: workTypes[0].id })); }, [workTypes, workForm.typeId]);
   useEffect(() => { if (!workForm.typeId && workTypes.length) setWorkForm((f) => ({ ...f, typeId: workTypes[0].id })); }, [workTypes, workForm.typeId]);
 
   const totalHours = workRecords.reduce((sum, item) => sum + Number(item.hours || 0), 0);
@@ -133,7 +349,7 @@ useEffect(() => {
     if (!typeForm.name.trim() || !Number.isFinite(rate) || rate < 0) return;
     const item = { id: uid(), name: typeForm.name.trim(), rate };
     setWorkTypes((rows) => [...rows, item]); setWorkForm((f) => ({ ...f, typeId: item.id }));
-    setTypeForm({ name: "", rate: "" }); setShowTypeForm(false);
+    setTypeForm({ name: "", rate: "" });
   };
   const addClass = (event) => {
     event.preventDefault();
@@ -226,10 +442,20 @@ useEffect(() => {
     link.click();
     URL.revokeObjectURL(url);
   };
-  const resetSchedixData = () => {
-    if (!window.confirm("Reset all Schedix data on this device? This cannot be undone. Export a backup first if you need one.")) return;
-    ["timo-work-types", "timo-work-records", "timo-timetable", "timo-calendar-attendance", "timo-student-attendance", "timo-sessions", "timo-profile"].forEach((key) => localStorage.removeItem(key));
-    window.location.reload();
+  const resetSchedixData = async () => {
+    if (!window.confirm("Reset all data in this Schedix account? This cannot be undone. Export a backup first if you need one.")) return;
+    setAuthBusy(true);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    try {
+      await saveQueue.current.catch(() => {});
+      await apiRequest("/api/data", { method: "PUT", body: JSON.stringify({ data: EMPTY_SCHEDIX_DATA }) });
+      hydrateData(EMPTY_SCHEDIX_DATA);
+      setSyncStatus("Cloud synced");
+    } catch (error) {
+      window.alert(error.message || "Unable to reset account data.");
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const weekdayIndex = (date) =>
@@ -256,6 +482,31 @@ useEffect(() => {
     const done = (fn) => (e) => { fn(e); setSheet(null); };
     const Chips = ({ date, c }) => <div className="chips">{["present", "late", "absent"].map((v) => <button key={v} className={(attendance[date] || {})[c.id] === v ? `on ${v}` : ""} onClick={() => mark(date, c.id, v)}>{v}</button>)}</div>;
     const ClassRow = ({ c, date }) => <article className="row"><span className="time">{c.start}<small>{c.end}</small></span><div className="grow"><b>{c.subject}</b><small>{c.room || "No room set"} · {(c.type || "class") === "class" ? "Class" : "Event"}</small></div>{(c.type || "class") === "class" ? <Chips date={date} c={c}/> : <span className="record-count">Event</span>}</article>;
+
+    if (authLoading) return <div className="schedix-auth-screen"><div className="schedix-auth-card"><img src="/schedix-logo.svg" alt=""/><h1>Schedix<span>.</span></h1><p>Checking your secure account...</p></div></div>;
+
+    if (!user) return <div className="schedix-auth-screen">
+      <style>{`.schedix-auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 0%,#1b2d4b 0%,#0a1424 48%,#070d17 100%);color:#f4f6fb;box-sizing:border-box}.schedix-auth-card{width:min(430px,100%);padding:34px;border:1px solid rgba(217,173,80,.25);border-radius:22px;background:rgba(13,25,43,.94);box-shadow:0 24px 70px rgba(0,0,0,.35);box-sizing:border-box}.schedix-auth-card>img{width:52px;height:52px;object-fit:contain}.schedix-auth-card h1{font-size:30px;margin:12px 0 4px}.schedix-auth-card h1 span{color:#d9ad50}.schedix-auth-card>p{color:#9eabc0;margin:0 0 26px}.schedix-auth-card form{display:grid;gap:15px}.schedix-auth-card label{display:grid;gap:7px;font-size:13px;color:#bdc7d7}.schedix-auth-card input{width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid #34445d;border-radius:10px;background:#0b1728;color:#fff;font:inherit}.schedix-auth-card button{border:0;border-radius:10px;padding:13px 16px;background:#d9ad50;color:#101827;font-weight:700;cursor:pointer}.schedix-auth-card button:disabled{opacity:.6;cursor:wait}.schedix-auth-error{padding:11px 13px;border-radius:9px;background:rgba(190,65,65,.14);color:#ffb4b4;font-size:13px}.schedix-auth-switch{text-align:center;color:#aab6c8;font-size:13px;margin-top:20px}.schedix-auth-switch button{padding:0;background:none;color:#e5bd69;font-weight:700}.schedix-auth-note{margin-top:18px;color:#7f8da3;font-size:11px;line-height:1.5;text-align:center}`}</style>
+      <section className="schedix-auth-card">
+        <img src="/schedix-logo.svg" alt="Schedix"/>
+        <h1>Schedix<span>.</span></h1>
+        <p>{authMode === "register" ? "Create your private Schedix account." : "Sign in to access your timetable and records."}</p>
+        <form onSubmit={handleAuth}>
+          {authMode === "register" && <label>Display name<input autoComplete="name" value={authForm.name} onChange={(e) => setAuthForm((f) => ({ ...f, name: e.target.value }))} maxLength={60} required placeholder="Your name"/></label>}
+          <label>Email address<input type="email" autoComplete="email" value={authForm.email} onChange={(e) => setAuthForm((f) => ({ ...f, email: e.target.value }))} required placeholder="you@example.com"/></label>
+          <label>Password<input type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} value={authForm.password} onChange={(e) => setAuthForm((f) => ({ ...f, password: e.target.value }))} minLength={10} maxLength={128} required placeholder="At least 10 characters"/></label>
+          {authError && <div className="schedix-auth-error">{authError}</div>}
+          <button type="submit" disabled={authBusy}>{authBusy ? "Please wait..." : authMode === "register" ? "Create account" : "Sign in"}</button>
+        </form>
+        <div className="schedix-auth-switch">{authMode === "register" ? "Already have an account? " : "New to Schedix? "}<button type="button" onClick={() => { setAuthMode(authMode === "register" ? "login" : "register"); setAuthError(""); }}> {authMode === "register" ? "Sign in" : "Create an account"}</button></div>
+        <div className="schedix-auth-note">Your timetable, attendance and earnings are private to your account.</div>
+      </section>
+    </div>;
+
+    if (user && !cloudReady && !migrationData) return <div className="schedix-auth-screen"><div className="schedix-auth-card"><img src="/schedix-logo.svg" alt=""/><h1>Schedix<span>.</span></h1><p>{authError || "Loading your private account data..."}</p><button type="button" onClick={handleLogout}>Return to sign in</button></div></div>;
+
+    if (migrationData) return <div className="schedix-auth-screen"><style>{`.schedix-migration-card{width:min(500px,100%);padding:30px;border:1px solid rgba(217,173,80,.25);border-radius:20px;background:#0d192b;color:#f4f6fb;box-sizing:border-box}.schedix-migration-card p{color:#aab6c8;line-height:1.6}.schedix-migration-card button{width:100%;padding:13px;border:0;border-radius:10px;margin-top:10px;font-weight:700;cursor:pointer}.schedix-migration-card .primary{background:#d9ad50;color:#101827}.schedix-migration-card .secondary{background:#24344c;color:#f4f6fb}`}</style><section className="schedix-migration-card"><img src="/schedix-logo.svg" alt="" width="42"/><h2>Existing data found</h2><p>This browser contains Schedix records that are not yet linked to an account. You can transfer them into this account, or start with an empty account. Your browser copy will not be deleted.</p><p><b>{migrationData.workRecords?.length || 0}</b> work records · <b>{migrationData.classes?.length || 0}</b> timetable entries</p>{authError && <div className="schedix-auth-error">{authError}</div>}<button className="primary" disabled={authBusy} onClick={migrateExistingData}>{authBusy ? "Transferring..." : "Transfer my existing data"}</button><button className="secondary" disabled={authBusy} onClick={startFresh}>Start with an empty account</button></section></div>;
+
     return <div className="app">
       <style>{`
         .attendance-subject-list {
@@ -493,20 +744,22 @@ useEffect(() => {
           <section className="account-panel">
             <h2>App preferences</h2><p>Your current Schedix experience and saved data.</p>
             <div className="account-info-row"><span>Currency</span><b>Malaysian Ringgit (RM)</b></div>
-            <div className="account-info-row"><span>Data storage</span><b>This browser / device</b></div>
+            <div className="account-info-row"><span>Signed in as</span><b>{user.email}</b></div>
+            <div className="account-info-row"><span>Data storage</span><b>Private cloud account</b></div>
+            <div className="account-info-row"><span>Sync status</span><b>{syncStatus}</b></div>
             <div className="account-info-row"><span>Work records</span><b>{workRecords.length}</b></div>
             <div className="account-info-row"><span>Timetable entries</span><b>{classes.length}</b></div>
           </section>
           <section className="account-panel account-actions">
             <h2>Data management</h2><p>Keep a copy of your information or clear this device.</p>
             <button className="primary account-action-button" onClick={exportBackup}><ShieldCheck size={17}/> Export data backup (JSON)</button>
-            <button className="danger-action account-action-button" onClick={resetSchedixData}><Trash2 size={17}/> Reset all Schedix data</button>
+            <button className="danger-action account-action-button" onClick={resetSchedixData} disabled={authBusy}><Trash2 size={17}/> Reset all Schedix data</button>
           </section>
           <section className="account-panel">
-            <h2>Sign out</h2><p>Schedix is currently using local device storage and does not have an account login connection.</p>
-            <button className="disabled-action" disabled><Settings size={16}/> Sign out unavailable</button>
+            <h2>Account security</h2><p>Your records are stored separately under this signed-in account and synced to the cloud.</p>
+            <button className="danger-action account-action-button" onClick={handleLogout}><Settings size={16}/> Sign out</button>
           </section>
-          <div className="note"><ShieldCheck size={18}/><p><b>Your data stays on this device.</b> Work records, rates, timetable and attendance are saved in this browser. Export a JSON backup before clearing browser data or resetting Schedix.</p></div>
+          <div className="note"><ShieldCheck size={18}/><p><b>Your account is private.</b> Work records, rates, timetable and attendance are synced to your Schedix account. Sign in on another device to access the same data.</p></div>
         </>}
         {tab === "month" && <>
           <div className="analytics-heading">
