@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from "react";
 import {
   BriefcaseBusiness,
@@ -1462,7 +1461,7 @@ function App() {
               <section>
                 <div className="section-heading">
                   <h2>Upcoming activities</h2>
-                  <button onClick={() => setTab("attendance")}>
+                  <button onClick={() => setTab("timetable")}>
                     View timetable <ChevronRight size={15} />
                   </button>
                 </div>
