@@ -513,3 +513,27 @@ h4 {
 .upcoming-event {
   color: #f5f0e5 !important;
 }
+
+/* Upcoming Week — Text colour fix */
+.weekly-day-title,
+.weekly-day-title b,
+.weekly-day-title strong {
+  color: #e8d5a5 !important;
+}
+
+.weekly-day-title small {
+  color: #b9c5d6 !important;
+}
+
+.weekly-class-item,
+.weekly-class-item b {
+  color: #f5edda !important;
+}
+
+.weekly-class-item small {
+  color: #b9c5d6 !important;
+}
+
+.weekly-day-empty {
+  color: #9eacc0 !important;
+}
