@@ -258,7 +258,6 @@ function App() {
     })
   );
 
-  // Authentication and cloud account state.
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState("login");
@@ -620,7 +619,6 @@ function App() {
     eventOccursOn(item, selectedDate)
   );
 
-  // Monthly earnings are calculated from every saved work record for the selected month.
   const monthlyRecords = workRecords.filter((record) =>
     String(record.date || "").startsWith(insightMonth)
   );
@@ -800,6 +798,7 @@ function App() {
     });
 
     setClassForm({
+      type: "class",
       subject: "",
       startDate: TODAY,
       endDate: TODAY,
@@ -931,14 +930,6 @@ function App() {
     .slice(0, 4);
 
   const base = new Date(`${selectedDate}T12:00:00`);
-
-  const week = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(base);
-    date.setDate(
-      date.getDate() - ((date.getDay() + 6) % 7) + index
-    );
-    return date;
-  });
 
   const shiftWeek = (amount) => {
     const date = new Date(base);
@@ -2146,7 +2137,7 @@ function App() {
 
             <section className="account-panel">
               <h2>Profile details</h2>
-              <p>Your personal information and activity overview.</p>
+              <p>Your personal information.</p>
 
               <div className="form account-form">
                 <Field label="Display name">
@@ -2173,45 +2164,14 @@ function App() {
                 <span>Account status</span>
                 <b>Active</b>
               </div>
-
-              <div className="account-info-row">
-                <span>Work records</span>
-                <b>{workRecords.length}</b>
-              </div>
-
-              <div className="account-info-row">
-                <span>Timetable entries</span>
-                <b>{classes.length}</b>
-              </div>
-
-              <div className="account-info-row">
-                <span>Total hours tracked</span>
-                <b>{totalHours.toFixed(1)} hours</b>
-              </div>
-
-              <div className="account-info-row">
-                <span>Attendance rate</span>
-                <b>{attendanceRate}%</b>
-              </div>
             </section>
 
             <section className="account-panel">
               <h2>Account information</h2>
-              <p>Your Schedix account connection.</p>
 
               <div className="account-info-row">
                 <span>Signed in as</span>
                 <b>{user.email}</b>
-              </div>
-
-              <div className="account-info-row">
-                <span>Storage</span>
-                <b>Private cloud account</b>
-              </div>
-
-              <div className="account-info-row">
-                <span>Sync status</span>
-                <b>{syncStatus}</b>
               </div>
             </section>
 
