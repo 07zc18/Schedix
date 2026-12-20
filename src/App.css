@@ -468,3 +468,14 @@ h4 {
 .weekly-timetable-scroll {
   scrollbar-color: #52647c #162238;
 }
+
+/* Monthly Earnings — selected day text */
+.earning-day-total {
+  color: #ffffff;
+}
+
+.earning-day-total b,
+.earning-day-total small,
+.earning-day-total span {
+  color: #ffffff;
+}
