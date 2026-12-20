@@ -9,3 +9,7 @@ label.rem-row{cursor:pointer}.rem-row b,.rem-row small{display:block}.rem-row sm
 .rem-note{margin:14px 0 0!important;font-size:12px!important;line-height:1.5}
 .rem-work{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mute)}
 @media(max-width:600px){.rem-toasts{top:10px;right:10px;left:10px;width:auto}.rem-grid{grid-template-columns:1fr}}
+.rem-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rem-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 8px 6px 11px;border-radius:999px;background:#d6b87520;border:1px solid var(--acc);color:#f1f3f7;font-size:12px;font-style:normal}
+.rem-chip.muted{background:var(--card);border-color:var(--line);color:var(--mute);padding-right:11px}
+.rem-chip button{display:grid;color:var(--acc);padding:1px}
