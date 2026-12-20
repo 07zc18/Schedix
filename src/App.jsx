@@ -17,6 +17,7 @@ import {
   X
 } from "lucide-react";
 import "./App.css";
+import { useReminders, ReminderToasts, ReminderPicker, ReminderSettings } from "./reminders.jsx";
 
 const APP_NAME = "Schedix";
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -825,15 +826,23 @@ function App() {
       repeatCount: item.repeatCount ? String(item.repeatCount) : "",
       start: item.start,
       end: item.end,
-      room: item.room || ""
+      room: item.room || "",
+      remind: item.remind ?? ""
     });
 
     setEditingClassId(item.id);
-    setSheet(item.type === "event" ? "event" : "class");
+    setSheet(item.type === "event" || item.type === "work" ? "event" : "class");
   };
 
   const [sheet, setSheet] = useState(null);
   const [earnView, setEarnView] = useState("log");
+  const reminders = useReminders({
+    active: Boolean(user && cloudReady),
+    items: classes,
+    records: workRecords,
+    settings: profile.reminders,
+    isOn: eventOccursOn
+  });
 
   const mark = (date, id, status) =>
     setAttendance((current) => ({
@@ -1375,6 +1384,7 @@ function App() {
         </button>
       </header>
 
+      <ReminderToasts toasts={reminders.toasts} onDismiss={reminders.dismissToast} />
       <nav className="dock">
         {tabs.map(([id, label, Icon]) => (
           <button
@@ -2175,6 +2185,14 @@ function App() {
               </div>
             </section>
 
+            <ReminderSettings
+              value={profile.reminders}
+              onChange={(r) => setProfile((p) => ({ ...p, reminders: r }))}
+              permission={reminders.permission}
+              onEnable={reminders.enableNotifications}
+              onTest={reminders.testReminder}
+            />
+
             <section className="account-panel account-actions">
               <h2>Account security</h2>
               <p>
@@ -2734,7 +2752,7 @@ function App() {
                         setClassForm({
                           ...classForm,
                           subject: e.target.value,
-                          type: sheet
+                          type: sheet === "event" && classForm.type === "work" ? "work" : sheet
                         })
                       }
                       required
@@ -2847,6 +2865,22 @@ function App() {
                       />
                     </Field>
                   </div>
+
+                  {sheet === "event" && (
+                    <label className="rem-work">
+                      <input
+                        type="checkbox"
+                        checked={classForm.type === "work"}
+                        onChange={(e) => setClassForm({ ...classForm, type: e.target.checked ? "work" : "event" })}
+                      />
+                      This is a work shift
+                    </label>
+                  )}
+
+                  <ReminderPicker
+                    value={classForm.remind ?? ""}
+                    onChange={(v) => setClassForm({ ...classForm, remind: v })}
+                  />
 
                   <Field label="Location / room">
                     <input
