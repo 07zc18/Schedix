@@ -108,12 +108,17 @@ app.use((req, res, next) => {
   next();
 });
 
+
 async function authenticate(req, res, next) {
   try {
     const token = req.cookies[COOKIE_NAME];
-    if (!token) return res.status(401).json({ error: "Please log in." });
+
+    if (!token) {
+      return res.status(401).json({ error: "Please log in." });
+    }
 
     const tokenHash = hashToken(token);
+
     const result = await db.execute({
       sql: `SELECT sessions.user_id, sessions.expires_at,
                    users.email, users.name
@@ -130,21 +135,39 @@ async function authenticate(req, res, next) {
         sql: "DELETE FROM sessions WHERE token_hash = ?",
         args: [tokenHash]
       });
+
       clearSessionCookie(res);
-      return res.status(401).json({ error: "Session expired. Please log in again." });
+
+      return res.status(401).json({
+        error: "Session expired. Please log in again."
+      });
     }
+
+    // Extend the session by another 30 days.
+    const newExpiry = Date.now() + 30 * 24 * 60 * 60 * 1000;
+
+    await db.execute({
+      sql: "UPDATE sessions SET expires_at = ? WHERE token_hash = ?",
+      args: [newExpiry, tokenHash]
+    });
+
+    // Renew the browser's persistent session cookie.
+    setSessionCookie(res, token);
 
     req.user = {
       id: session.user_id,
       email: session.email,
       name: session.name
     };
+
     req.tokenHash = tokenHash;
+
     next();
   } catch (error) {
     next(error);
   }
 }
+
 
 app.get("/api/health", async (req, res, next) => {
   try {

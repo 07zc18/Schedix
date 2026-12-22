@@ -6,6 +6,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   Plus,
   Settings,
@@ -168,6 +170,7 @@ function eventOccursOn(item, dateString) {
 }
 
 function App() {
+  const [showPassword, setShowPassword] = useState(false);
   const [tab, setTab] = useState("today");
 
   const [workTypes, setWorkTypes] = useState(() =>
@@ -1088,6 +1091,32 @@ function App() {
             opacity: .6;
             cursor: wait;
           }
+          .schedix-password-wrap {
+            position: relative;
+            width: 100%;
+          }
+          .schedix-password-wrap input {
+            padding-right: 46px !important;
+          }
+          .schedix-auth-card .schedix-password-toggle {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            display: grid;
+            place-items: center;
+            background: transparent;
+            color: #9eabc0;
+            border: none;
+            border-radius: 6px;
+          }
+          .schedix-auth-card .schedix-password-toggle:hover {
+            color: #e5bd69;
+            background: rgba(217, 173, 80, 0.08);
+          }
           .schedix-auth-error {
             padding: 11px 13px;
             border-radius: 9px;
@@ -1165,25 +1194,35 @@ function App() {
 
             <label>
               Password
-              <input
-                type="password"
-                autoComplete={
-                  authMode === "register"
-                    ? "new-password"
-                    : "current-password"
-                }
-                value={authForm.password}
-                onChange={(e) =>
-                  setAuthForm((f) => ({
-                    ...f,
-                    password: e.target.value
-                  }))
-                }
-                minLength={10}
-                maxLength={128}
-                required
-                placeholder="At least 10 characters"
-              />
+              <div className="schedix-password-wrap">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={
+                    authMode === "register"
+                      ? "new-password"
+                      : "current-password"
+                  }
+                  value={authForm.password}
+                  onChange={(e) =>
+                    setAuthForm((f) => ({
+                      ...f,
+                      password: e.target.value
+                    }))
+                  }
+                  minLength={10}
+                  maxLength={128}
+                  required
+                  placeholder="At least 10 characters"
+                />
+                <button
+                  type="button"
+                  className="schedix-password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
             </label>
 
             {authError && (
@@ -2978,6 +3017,7 @@ function App() {
     </div>
   );
 }
+
 
 function Feed({ rows, onDelete, grouped }) {
   if (!rows.length) {
